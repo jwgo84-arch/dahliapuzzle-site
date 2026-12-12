@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Dahlia Crossword – Player messages</title>
+<style>
+:root{--ink:#3b2a57;--pink:#ff5c8a;--line:#e3d8f3}*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:var(--ink);background:#f7f3fc}
+header{background:#3b2a57;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}header b{font-size:18px;flex:1}
+button{font:inherit;border:0;border-radius:10px;padding:8px 14px;background:var(--pink);color:#fff;cursor:pointer}button.g{background:#fff;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5}
+main{display:grid;grid-template-columns:320px 1fr;gap:12px;padding:12px;max-width:1200px;margin:auto}@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px}.th{padding:10px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:8px}.th:hover{background:#faf6ff}.th.sel{background:#f1e9ff}.th.un b::after{content:" ●";color:var(--pink)}
+.th small,.meta{color:#6b5a88;font-size:13px}.msg{margin:8px 0;display:flex}.msg.d{justify-content:flex-end}.msg div{max-width:80%;padding:8px 12px;border-radius:14px;background:#eef6ea;white-space:pre-wrap;word-break:break-word}.msg.d div{background:#ffe3ef}
+textarea,input{font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px;width:100%}.row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.row label{font-size:14px}.row input[type=number]{width:120px}
+#err{color:#b00020;padding:0 16px}.tabs button{background:transparent;border:1px solid #fff5;}.tabs button.on{background:#fff;color:var(--ink)}
+</style></head><body>
+<header><b>Dahlia Crossword · Player messages</b><span class="tabs"><button id="tMsg" class="on">Messages</button> <button id="tNews">Gift or note for everyone</button></span><span id="who"></span><button id="sign" class="g">Sign in with Google</button></header>
+<p id="err"></p>
+<main id="pMsg" hidden><div class="card"><div class="row" style="margin:0 0 8px"><b style="flex:1">Conversations</b><button class="g" id="reload">Refresh</button></div><div id="threads"></div></div>
+<div class="card"><div id="head" class="meta">Pick a conversation on the left.</div><div id="msgs"></div>
+<div id="reply" hidden><textarea id="rTxt" rows="3" maxlength="500" placeholder="Your answer"></textarea>
+<div class="row"><label>Coins <input id="rC" type="number" min="0" step="1" value="0"></label><label>Diamonds <input id="rT" type="number" min="0" step="1" value="0"></label><button id="rSend">Send</button><span style="flex:1"></span><button class="g" id="rBlock">Block this player</button></div></div></div></main>
+<main id="pNews" hidden style="grid-template-columns:1fr"><div class="card"><b>Send a note (and optional gift) to every player</b><p class="meta">Players who already have the game get it the next time they open it. People who install later do not get old gifts.</p>
+<textarea id="nTxt" rows="3" maxlength="500" placeholder="Message for everyone"></textarea><div class="row"><label>Coins <input id="nC" type="number" min="0" value="0"></label><label>Diamonds <input id="nT" type="number" min="0" value="0"></label><label>Show for (days) <input id="nD" type="number" min="1" max="60" value="14"></label><button id="nSend">Send to everyone</button></div>
+<h4>Sent</h4><div id="news"></div></div></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,getDocs,addDoc,setDoc,deleteDoc,query,orderBy,limit} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const CFG={apiKey:"AIzaSyDWsLDo-6Ce6F1_tLsFWk1AJod4VtrAe2M",authDomain:"dahlia-crossword.firebaseapp.com",projectId:"dahlia-crossword"};
+const app=initializeApp(CFG),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const when=t=>t?new Date(t).toLocaleString():"";const num=id=>Math.max(0,Math.floor(+$(id).value||0));
+let CUR=null,CARDS=[];const fail=e=>{$("err").textContent=e&&e.code==="permission-denied"?"This Google account is not allowed to read player messages.":String(e&&e.message||e)};
+$("sign").onclick=()=>auth.currentUser?signOut(auth):signInWithPopup(auth,new GoogleAuthProvider()).catch(fail);
+onAuthStateChanged(auth,u=>{$("who").textContent=u?u.email:"";$("sign").textContent=u?"Sign out":"Sign in with Google";$("err").textContent="";show(u?"Msg":"");if(u){loadThreads();loadNews()}});
+function show(p){$("pMsg").hidden=p!=="Msg";$("pNews").hidden=p!=="News";$("tMsg").className=p==="Msg"?"on":"";$("tNews").className=p==="News"?"on":""}
+$("tMsg").onclick=()=>auth.currentUser&&show("Msg");$("tNews").onclick=()=>auth.currentUser&&show("News");$("reload").onclick=()=>loadThreads();
+async function loadThreads(){try{const s=await getDocs(query(collection(db,"mail"),orderBy("last","desc"),limit(100)));CARDS=s.docs.map(d=>({id:d.id,...d.data()}));
+  $("threads").innerHTML=CARDS.length?CARDS.map(c=>`<div class="th ${c.unread?"un":""} ${CUR===c.id?"sel":""}" data-id="${esc(c.id)}"><b>${esc(c.name||"Player")} · ${esc(c.code||"no code")}</b>${c.blocked?" 🚫":""}<br><small>${esc(c.preview||"")}<br>${when(c.last)}</small></div>`).join(""):'<p class="meta">No messages yet.</p>';
+  document.querySelectorAll(".th").forEach(e=>e.onclick=()=>openThread(e.dataset.id))}catch(e){fail(e)}}
+async function openThread(id){CUR=id;const c=CARDS.find(x=>x.id===id)||{};try{const s=await getDocs(query(collection(db,"mail",id,"msgs"),orderBy("at","asc"),limit(200)));
+  $("head").innerHTML=`<b>${esc(c.name||"Player")}</b> · code ${esc(c.code||"none")}<br>${esc(c.info||"")}`;
+  $("msgs").innerHTML=s.docs.map(d=>{const m=d.data(),g=[m.c?`🪙 ${m.c}`:"",m.t?`💎 ${m.t}`:""].filter(Boolean).join("  ");return `<div class="msg ${m.from==="d"?"d":""}"><div>${esc(m.text)}${g?`<br><b>${g}</b> ${m.claimed?"(claimed)":"(not claimed yet)"}`:""}<br><small class="meta">${when(m.at)}</small></div></div>`}).join("");
+  $("reply").hidden=false;$("rBlock").textContent=c.blocked?"Unblock this player":"Block this player";
+  if(c.unread){await setDoc(doc(db,"mail",id),{unread:false},{merge:true});c.unread=false}loadThreads()}catch(e){fail(e)}}
+$("rSend").onclick=async()=>{const text=$("rTxt").value.trim(),c=num("rC"),t=num("rT");if(!CUR||(!text&&!c&&!t))return;
+  if((c||t)&&!confirm(`Send ${c?c+" coins ":""}${c&&t?"and ":""}${t?t+" diamonds ":""}to this player?`))return;$("rSend").disabled=true;
+  try{const m={from:"d",text:text||"A gift for you!",at:Date.now()};if(c)m.c=c;if(t)m.t=t;if(c||t)m.claimed=false;await addDoc(collection(db,"mail",CUR,"msgs"),m);
+    await setDoc(doc(db,"mail",CUR),{last:m.at,lastFrom:"d",unread:false,preview:m.text.slice(0,80)},{merge:true});$("rTxt").value="";$("rC").value=0;$("rT").value=0;await openThread(CUR)}catch(e){fail(e)}$("rSend").disabled=false};
+$("rBlock").onclick=async()=>{const c=CARDS.find(x=>x.id===CUR);if(!c)return;try{await setDoc(doc(db,"mail",CUR),{blocked:!c.blocked},{merge:true});c.blocked=!c.blocked;openThread(CUR)}catch(e){fail(e)}};
+async function loadNews(){try{const s=await getDocs(query(collection(db,"news"),orderBy("at","desc"),limit(20)));
+  $("news").innerHTML=s.docs.map(d=>{const n=d.data();return `<div class="th"><b>${esc(n.text)}</b><br><small>${n.c?"🪙 "+n.c+"  ":""}${n.t?"💎 "+n.t+"  ":""}sent ${when(n.at)} · shows until ${when(n.until)} <button class="g" data-del="${esc(d.id)}">Remove</button></small></div>`}).join("")||'<p class="meta">Nothing sent yet.</p>';
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(confirm("Remove this note? Players who have not opened it yet will not see it.")){try{await deleteDoc(doc(db,"news",b.dataset.del));loadNews()}catch(e){fail(e)}}})}catch(e){fail(e)}}
+$("nSend").onclick=async()=>{const text=$("nTxt").value.trim(),c=num("nC"),t=num("nT"),d=Math.min(60,Math.max(1,num("nD")||14));if(!text)return;
+  if(!confirm(`Send this to EVERY player${c||t?` with ${c?c+" coins ":""}${t?t+" diamonds":""}`:""}?`))return;
+  try{const n={text,at:Date.now(),until:Date.now()+d*864e5};if(c)n.c=c;if(t)n.t=t;await addDoc(collection(db,"news"),n);$("nTxt").value="";$("nC").value=0;$("nT").value=0;loadNews()}catch(e){fail(e)}};
+</script></body></html>
