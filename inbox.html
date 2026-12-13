@@ -5,6 +5,11 @@
 header{background:#3b2a57;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}header b{font-size:18px;flex:1}
 button{font:inherit;border:0;border-radius:10px;padding:8px 14px;background:var(--pink);color:#fff;cursor:pointer}button.g{background:#fff;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5}
 main{display:grid;grid-template-columns:320px 1fr;gap:12px;padding:12px;max-width:1200px;margin:auto}@media(max-width:760px){main{grid-template-columns:1fr}}
+/* Dec 12: the open conversation is never below the list. Wide screens: list on the left scrolls by itself, conversation stays beside it.
+   Phones: tapping a conversation shows it on its own, with a Back button to the list. */
+#back{display:none;margin:0 0 10px}
+@media(min-width:761px){#cList{max-height:calc(100vh - 110px);overflow:auto;position:sticky;top:12px;align-self:start}}
+@media(max-width:760px){#pMsg:not(.open) #cThread{display:none}#pMsg.open #cList{display:none}#pMsg.open #back{display:inline-block}}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px}.th{padding:10px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:8px}.th:hover{background:#faf6ff}.th.sel{background:#f1e9ff}.th.un b::after{content:" ●";color:var(--pink)}
 .th small,.meta{color:#6b5a88;font-size:13px}.msg{margin:8px 0;display:flex}.msg.d{justify-content:flex-end}.msg div{max-width:80%;padding:8px 12px;border-radius:14px;background:#eef6ea;white-space:pre-wrap;word-break:break-word}.msg.d div{background:#ffe3ef}
 textarea,input{font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px;width:100%}.row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.row label{font-size:14px}.row input[type=number]{width:120px}
@@ -12,8 +17,8 @@ textarea,input{font:inherit;border:1px solid var(--line);border-radius:10px;padd
 </style></head><body>
 <header><b>Dahlia Crossword · Player messages</b><span class="tabs"><button id="tMsg" class="on">Messages</button> <button id="tNews">Gift or note for everyone</button></span><span id="who"></span><button id="sign" class="g">Sign in with Google</button></header>
 <p id="err"></p>
-<main id="pMsg" hidden><div class="card"><div class="row" style="margin:0 0 8px"><b style="flex:1">Conversations</b><button class="g" id="reload">Refresh</button></div><div id="threads"></div></div>
-<div class="card"><div id="head" class="meta">Pick a conversation on the left.</div><div id="msgs"></div>
+<main id="pMsg" hidden><div class="card" id="cList"><div class="row" style="margin:0 0 8px"><b style="flex:1">Conversations</b><button class="g" id="reload">Refresh</button></div><div id="threads"></div></div>
+<div class="card" id="cThread"><button class="g" id="back">← All conversations</button><div id="head" class="meta">Pick a conversation on the left.</div><div id="msgs"></div>
 <div id="reply" hidden><textarea id="rTxt" rows="3" maxlength="500" placeholder="Your answer"></textarea>
 <div class="row"><label>Coins <input id="rC" type="number" min="0" step="1" value="0"></label><label>Diamonds <input id="rT" type="number" min="0" step="1" value="0"></label><button id="rSend">Send</button><span style="flex:1"></span><button class="g" id="rBlock">Block this player</button></div></div></div></main>
 <main id="pNews" hidden style="grid-template-columns:1fr"><div class="card"><b>Send a note (and optional gift) to every player</b><p class="meta">Players who already have the game get it the next time they open it. People who install later do not get old gifts.</p>
@@ -35,7 +40,8 @@ $("tMsg").onclick=()=>auth.currentUser&&show("Msg");$("tNews").onclick=()=>auth.
 async function loadThreads(){try{const s=await getDocs(query(collection(db,"mail"),orderBy("last","desc"),limit(100)));CARDS=s.docs.map(d=>({id:d.id,...d.data()}));
   $("threads").innerHTML=CARDS.length?CARDS.map(c=>`<div class="th ${c.unread?"un":""} ${CUR===c.id?"sel":""}" data-id="${esc(c.id)}"><b>${esc(c.name||"Player")} · ${esc(c.code||"no code")}</b>${c.blocked?" 🚫":""}<br><small>${esc(c.preview||"")}<br>${when(c.last)}</small></div>`).join(""):'<p class="meta">No messages yet.</p>';
   document.querySelectorAll(".th").forEach(e=>e.onclick=()=>openThread(e.dataset.id))}catch(e){fail(e)}}
-async function openThread(id){CUR=id;const c=CARDS.find(x=>x.id===id)||{};try{const s=await getDocs(query(collection(db,"mail",id,"msgs"),orderBy("at","asc"),limit(200)));
+$("back").onclick=()=>{$("pMsg").classList.remove("open");scrollTo(0,0)};
+async function openThread(id){CUR=id;$("pMsg").classList.add("open");scrollTo(0,0);const c=CARDS.find(x=>x.id===id)||{};try{const s=await getDocs(query(collection(db,"mail",id,"msgs"),orderBy("at","asc"),limit(200)));
   $("head").innerHTML=`<b>${esc(c.name||"Player")}</b> · code ${esc(c.code||"none")}<br>${esc(c.info||"")}`;
   $("msgs").innerHTML=s.docs.map(d=>{const m=d.data(),g=[m.c?`🪙 ${m.c}`:"",m.t?`💎 ${m.t}`:""].filter(Boolean).join("  ");return `<div class="msg ${m.from==="d"?"d":""}"><div>${esc(m.text)}${g?`<br><b>${g}</b> ${m.claimed?"(claimed)":"(not claimed yet)"}`:""}<br><small class="meta">${when(m.at)}</small></div></div>`}).join("");
   $("reply").hidden=false;$("rBlock").textContent=c.blocked?"Unblock this player":"Block this player";
