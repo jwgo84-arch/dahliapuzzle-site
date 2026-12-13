@@ -1,0 +1,79 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Dahlia Crossword – Play stats</title>
+<style>
+[hidden]{display:none!important}:root{--ink:#3b2a57;--pink:#ff5c8a;--line:#e3d8f3;--soft:#6b5a88}*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:var(--ink);background:#f7f3fc}
+header{background:#3b2a57;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}header b{font-size:18px;flex:1}
+button,select{font:inherit;border:0;border-radius:10px;padding:8px 14px;background:var(--pink);color:#fff;cursor:pointer}button.g,select{background:#fff;color:var(--ink);border:1px solid var(--line)}
+main{padding:12px;max-width:1100px;margin:auto;display:grid;gap:12px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;overflow:auto}
+h3{margin:0 0 8px;font-size:17px}.meta{color:var(--soft);font-size:13px}.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.bar label{font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.tile{background:#faf6ff;border-radius:12px;padding:10px}.tile b{display:block;font-size:24px}.tile span{font-size:13px;color:var(--soft)}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{font-size:13px;color:var(--soft);font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}
+.fb{height:14px;background:var(--pink);border-radius:7px;min-width:2px}.drop{color:#b00020;font-weight:600}tr.p{cursor:pointer}tr.p:hover{background:#faf6ff}
+#err{color:#b00020;padding:0 16px}pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;margin:6px 0 0}
+</style></head><body>
+<header><b>Dahlia Crossword · Play stats</b><span id="who"></span><button id="sign" class="g">Sign in with Google</button></header>
+<p id="err"></p>
+<main id="pg" hidden>
+<div class="card bar"><label>Who <select id="fWho"><option value="new">New players only</option><option value="all">Everyone</option><option value="old">Returning players only</option></select></label>
+<label>First seen <select id="fDays"><option value="1">Today</option><option value="3">Last 3 days</option><option value="7" selected>Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="9999">All time</option></select></label>
+<label>Phone <select id="fP"><option value="">Any</option><option value="a">Android</option><option value="i">iPhone</option></select></label>
+<label>Came from <select id="fSrc"><option value="">Anywhere</option><option value="ad">An ad</option><option value="organic">Store search / browse</option><option value="invite">Friend invite</option><option value="other">Other</option></select></label>
+<button class="g" id="reload">Refresh</button><span class="meta" id="cnt"></span></div>
+<div class="card"><h3>At a glance</h3><div class="tiles" id="tiles"></div></div>
+<div class="card"><h3>How far players get</h3><p class="meta">Each row is the share of the players above who ever reached that point. The red number is how many were lost since the row before.</p><table id="funnel"></table></div>
+<div class="card"><h3>Coming back</h3><p class="meta">Only players who installed long enough ago to have had the chance are counted in each row.</p><table id="ret"></table></div>
+<div class="card"><h3>Where players who never came back were last seen</h3><p class="meta">Players with one day of play, first seen at least 2 days ago.</p><table id="lost"></table></div>
+<div class="card"><h3>Start-up time</h3><p class="meta">Seconds from opening the app. "Memory" is the phone's size class (small numbers = cheaper phones).</p><table id="boot"></table></div>
+<div class="card"><h3>Players (latest 150)</h3><p class="meta">Tap a row to see every visit, second by second. "Hide" removes a test phone from the numbers on this computer.</p><table id="list"></table><div id="detail"></div></div>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,getDocs,query,orderBy,limit} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const CFG={apiKey:"AIzaSyDWsLDo-6Ce6F1_tLsFWk1AJod4VtrAe2M",authDomain:"dahlia-crossword.firebaseapp.com",projectId:"dahlia-crossword"};
+const app=initializeApp(CFG),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fail=e=>{$("err").textContent=e&&e.code==="permission-denied"?"This Google account is not allowed to read the play stats.":String(e&&e.message||e)};
+let ALL=[];let HID=[];try{HID=JSON.parse(localStorage.getItem("dc_hide")||"[]")}catch(e){}
+$("sign").onclick=()=>auth.currentUser?signOut(auth):signInWithPopup(auth,new GoogleAuthProvider()).catch(fail);
+onAuthStateChanged(auth,u=>{$("who").textContent=u?u.email:"";$("sign").textContent=u?"Sign out":"Sign in with Google";$("pg").hidden=!u;$("err").textContent="";if(u)load()});
+async function load(){try{$("cnt").textContent="Loading…";const s=await getDocs(query(collection(db,"fun"),orderBy("t0","desc"),limit(5000)));ALL=s.docs.map(d=>({id:d.id,...d.data()}));draw()}catch(e){fail(e)}}
+["fWho","fDays","fP","fSrc"].forEach(i=>$(i).onchange=draw);$("reload").onclick=load;
+const pct=(a,b)=>b?Math.round(1000*a/b)/10+"%":"–";const med=a=>{a=a.filter(x=>x>0).sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:0};
+const dur=s=>s>=3600?Math.floor(s/3600)+" h "+Math.round(s%3600/60)+" min":s>=60?Math.round(s/60)+" min":Math.round(s)+" s";
+const day=t=>{const d=new Date(t);return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
+const STEPS=[["Opened the game",p=>true],["Saw the title",p=>p.ms.title],["Welcome card shown",p=>p.ms.t0||p.ms.tut_start],["Welcome card done (tapped OK)",p=>p.ms.tut_done||p.ms.tut_skip||p.ms.s1],["Level 1 opened",p=>p.ms.s1],["Saw “We filled in most of it”",p=>p.ms.l1_note||p.ms.k1||p.ms.d1],["Tapped Okay",p=>p.ms.l1_okay||p.ms.k1||p.ms.d1],["Typed a first letter",p=>p.ms.k1||p.ms.d1],
+ ["Finished level 1",p=>p.lv>=1],["Finished level 2",p=>p.lv>=2],["Finished level 3",p=>p.lv>=3],["Finished level 5",p=>p.lv>=5],["Finished level 10",p=>p.lv>=10],["Finished level 20",p=>p.lv>=20],["Finished level 50",p=>p.lv>=50],["Finished level 100",p=>p.lv>=100]];
+const EXTRA=[["Reached Home",p=>p.ms.sc_menu],["Opened the garden",p=>p.ms.sc_yard],["Opened the shop",p=>p.ms.sc_store],["Tapped a price to buy",p=>p.tap>0],["Bought something",p=>p.pay>0],["Used “Need a hand?”",p=>p.ms.help_opened],["Was offered a video",p=>p.ms.video_offer],["Watched a video",p=>p.ms.video_watched],["Signed in to Play Games / Game Center",p=>p.pg],["Hit an error",p=>p.er>0]];
+function pick(){const who=$("fWho").value,days=+$("fDays").value,pp=$("fP").value,src=$("fSrc").value,now=Date.now(),d0=day(now)-days+1;
+  return ALL.filter(p=>{p.ms=p.ms||{};p.dy=p.dy||{};if(HID.includes(p.id)||p.tm)return false;if(pp&&p.p!==pp)return false;if(src&&p.src!==src)return false;if(day(p.t0)<d0)return false;
+    const isNew=p.nw&&!p.rs&&!p.fr;return who==="all"||(who==="new"?isNew:!isNew)})}
+function draw(){const P=pick(),n=P.length;$("cnt").textContent=n+" players shown ("+ALL.length+" loaded)";
+  const paid=P.filter(p=>p.pay>0).length;
+  $("tiles").innerHTML=[[n,"players"],[pct(P.filter(p=>p.lv>=1).length,n),"finished level 1"],[pct(P.filter(p=>p.lv>=5).length,n),"finished level 5"],[dur(med(P.map(p=>p.sec))),"typical time played"],[(med(P.map(p=>p.bt))/1000).toFixed(1)+" s","typical wait for the title"],[(med(P.map(p=>p.bh))/1000).toFixed(1)+" s","typical wait until playable"],[paid,"bought something"],[pct(P.filter(p=>p.tap>0).length,n),"tapped a price"]].map(t=>`<div class="tile"><b>${t[0]}</b><span>${t[1]}</span></div>`).join("");
+  let prev=n,h="<tr><th>Step</th><th>Players</th><th>Of all</th><th>Lost here</th><th style='width:40%'></th></tr>";
+  STEPS.forEach(s=>{const c=P.filter(s[1]).length,lost=prev-c;h+=`<tr><td>${esc(s[0])}</td><td class="n">${c}</td><td class="n">${pct(c,n)}</td><td class="n ${lost>0?"drop":""}">${lost>0?"−"+lost+" ("+pct(lost,prev)+")":""}</td><td><div class="fb" style="width:${n?100*c/n:0}%"></div></td></tr>`;prev=c});
+  h+="<tr><th colspan=5>Also</th></tr>";EXTRA.forEach(s=>{const c=P.filter(s[1]).length;h+=`<tr><td>${esc(s[0])}</td><td class="n">${c}</td><td class="n">${pct(c,n)}</td><td></td><td><div class="fb" style="width:${n?100*c/n:0}%;opacity:.55"></div></td></tr>`});
+  $("funnel").innerHTML=h;
+  const today=day(Date.now());h="<tr><th>Came back</th><th>Could have</th><th>Did</th><th>Share</th></tr>";
+  [[1,"the next day"],[2,"2 days later"],[3,"3 days later"],[7,"7 days later"],[14,"14 days later"],[30,"30 days later"]].forEach(r=>{const el=P.filter(p=>today-day(p.t0)>=r[0]),c=el.filter(p=>p.dy["d"+r[0]]).length;h+=`<tr><td>${r[1]}</td><td class="n">${el.length}</td><td class="n">${c}</td><td class="n">${pct(c,el.length)}</td></tr>`});
+  {const el=P.filter(p=>today-day(p.t0)>=1),c=el.filter(p=>Object.keys(p.dy).length>1).length;h+=`<tr><td>on any later day</td><td class="n">${el.length}</td><td class="n">${c}</td><td class="n">${pct(c,el.length)}</td></tr>`}
+  $("ret").innerHTML=h;
+  const lost={};const L=P.filter(p=>today-day(p.t0)>=2&&Object.keys(p.dy).length<=1);L.forEach(p=>{const k=(p.last||"?").replace(/\|box$/," (a pop-up was open)")+"  ·  levels finished: "+(p.lv>20?"20+":p.lv);lost[k]=(lost[k]||0)+1});
+  $("lost").innerHTML="<tr><th>Last seen</th><th>Players</th><th>Share</th></tr>"+Object.entries(lost).sort((a,b)=>b[1]-a[1]).slice(0,25).map(e=>`<tr><td>${esc(place(e[0]))}</td><td class="n">${e[1]}</td><td class="n">${pct(e[1],L.length)}</td></tr>`).join("")||"<tr><td>Nothing yet</td></tr>";
+  const bm={};P.forEach(p=>{if(!p.bt)return;const k=(p.p==="i"?"iPhone":"Android")+" · memory "+(p.mem||"?");(bm[k]=bm[k]||[]).push(p)});
+  $("boot").innerHTML="<tr><th>Phones</th><th>Players</th><th>Title appears</th><th>Playable</th><th>Slowest 10%: playable</th></tr>"+Object.entries(bm).sort().map(e=>{const a=e[1].map(p=>p.bh).filter(x=>x>0).sort((x,y)=>x-y);return `<tr><td>${esc(e[0])}</td><td class="n">${e[1].length}</td><td class="n">${(med(e[1].map(p=>p.bt))/1000).toFixed(1)} s</td><td class="n">${(med(a)/1000).toFixed(1)} s</td><td class="n">${a.length?(a[Math.floor(a.length*.9)]/1000).toFixed(1)+" s":"–"}</td></tr>`}).join("");
+  $("list").innerHTML="<tr><th>First seen</th><th>Phone</th><th>From</th><th>New</th><th>Levels</th><th>Visits</th><th>Days</th><th>Played</th><th>Bought</th><th>Last seen</th><th></th></tr>"+P.slice(0,150).map(p=>`<tr class="p" data-id="${esc(p.id)}"><td>${new Date(p.t0).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</td><td>${p.p==="i"?"iPhone":p.p==="a"?"Android":"Web"} ${esc(p.os||"")}</td><td>${esc(p.src||"")}</td><td>${p.nw&&!p.rs&&!p.fr?"yes":p.rs?"restored":p.fr?"fresh start":""}</td><td class="n">${p.lv}</td><td class="n">${p.ss}</td><td class="n">${Object.keys(p.dy).length}</td><td class="n">${dur(p.sec||0)}</td><td class="n">${p.pay||""}</td><td>${esc(place(p.last||""))}</td><td><button class="g" data-hide="${esc(p.id)}">Hide</button></td></tr>`).join("");
+  $("detail").innerHTML=""}
+const SCR={menu:"Home",game:"a level",store:"the shop",yard:"the garden",cards:"flower cards",options:"Options",splash:"the title",studio:"the logo",intro:"the story"};
+function place(s){return String(s).replace(/^([a-z]+)/,(m)=>SCR[m]||m).replace(/\|lesson \d+/," · welcome card").replace(/\|L(\w+)/," · level $1").replace(/\|box/," (a pop-up was open)")}
+function line(x){const m=/^(\d+) (\S+) ?(.*)$/.exec(x);if(!m)return x;const t=+m[1],k=m[2],a=m[3].split(" "),T=(Math.floor(t/60)+":"+String(t%60).padStart(2,"0")).padStart(6);
+  const W={open:"opened the game (levels finished: "+a[0]+")",s:"screen: "+(SCR[a[0]]||a[0]),t:"welcome card shown",ts:"lesson started",te:"welcome card done",ls:"started level "+a[0]+(a[1]&&a[1]!=="0"?" ("+a[1]+"% already filled)":""),lc:"FINISHED level "+a[0]+" in "+dur(+a[1]||0)+", helpers used: "+(a[2]||0)+", stars: "+(a[3]||0),ll:"left level "+a[0]+" at "+a[1]+"% filled, went to "+(SCR[a[2]]||a[2]),
+    l1:a[0]==="note"?"saw “We filled in most of it for you”":"tapped Okay",k:"typed a first letter in level "+a[0],f:"level "+a[0]+" is "+a[1]+"% filled",bt:"TAPPED A PRICE: "+m[3],bd:"BOUGHT: "+m[3],er:"error: "+m[3],bg:"left the app (was on "+place(m[3])+")",fg:"came back to the app",help_opened:"opened “Need a hand?” in level "+a[0],video_offer:"was offered a video",video_watched:"watched a video"};
+  return T+"  "+(W[k]||(k.replace(/_/g," ")+" "+m[3]))}
+$("list").onclick=async e=>{const hb=e.target.closest("[data-hide]");if(hb){HID.push(hb.dataset.hide);try{localStorage.setItem("dc_hide",JSON.stringify(HID))}catch(_){}draw();return}
+  const r=e.target.closest("tr.p");if(!r)return;const id=r.dataset.id;$("detail").innerHTML="<p class='meta'>Loading…</p>";
+  try{const s=await getDocs(query(collection(db,"fun",id,"s"),orderBy("t","desc"),limit(40)));
+    $("detail").innerHTML="<h3 style='margin-top:14px'>Visits of this player</h3>"+s.docs.map(d=>{const v=d.data();return `<div class="card" style="margin:8px 0"><b>${new Date(v.t).toLocaleString()}</b> <span class="meta">visit ${v.n} · ${dur(v.d||0)} · build ${v.b} · title after ${((v.bt||0)/1000).toFixed(1)} s, playable after ${((v.bh||0)/1000).toFixed(1)} s</span><pre>${esc(String(v.ev||"").split(";").filter(Boolean).map(line).join("\n"))}</pre></div>`}).join("")||"<p class='meta'>No visits stored.</p>";
+    $("detail").scrollIntoView({behavior:"smooth"})}catch(err){fail(err)}};
+</script></body></html>
